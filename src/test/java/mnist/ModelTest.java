@@ -1,6 +1,8 @@
 package mnist;
 
+import nn.Linear;
 import nn.Module;
+import nn.ReLU;
 import nn.Sequential;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -10,7 +12,6 @@ import tensor.Tensor;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,8 +31,8 @@ public class ModelTest {
     }
 
     @Test
-    void denseComputesWeightsTimesInputPlusBias() {
-        Dense dense = new Dense(2, 2, Device.CPU, new Random(1));
+    void linearComputesWeightsTimesInputPlusBias() {
+        Linear dense = new Linear(2, 2, Device.CPU);
         Tensor w = dense.parameters().get(0);
         Tensor b = dense.parameters().get(1);
         w.getStorage().copyFromHost(new float[]{1f, 2f, 3f, 4f});
@@ -44,8 +45,8 @@ public class ModelTest {
     }
 
     @Test
-    void denseParametersAreWeightsAndBiasRequiringGrad() {
-        Dense dense = new Dense(5, 3, Device.CPU, new Random(1));
+    void linearParametersAreWeightsAndBiasRequiringGrad() {
+        Linear dense = new Linear(5, 3, Device.CPU);
 
         assertEquals(2, dense.parameters().size());
         assertArrayEquals(new int[]{3, 5}, dense.parameters().get(0).getShape());
@@ -55,14 +56,12 @@ public class ModelTest {
     }
 
     @Test
-    void denseInitialisationIsSeededAndBiasStartsAtZero() {
-        Dense a = new Dense(4, 3, Device.CPU, new Random(7));
-        Dense b = new Dense(4, 3, Device.CPU, new Random(7));
-        Dense c = new Dense(4, 3, Device.CPU, new Random(8));
+    void linearBiasStartsAtZeroAndWeightsAreRandom() {
+        Linear a = new Linear(4, 3, Device.CPU);
+        Linear b = new Linear(4, 3, Device.CPU);
 
-        assertArrayEquals(flat(a.parameters().get(0)), flat(b.parameters().get(0)));
-        assertTrue(!java.util.Arrays.equals(flat(a.parameters().get(0)), flat(c.parameters().get(0))));
         assertArrayEquals(new float[3], flat(a.parameters().get(1)));
+        assertTrue(!java.util.Arrays.equals(flat(a.parameters().get(0)), flat(b.parameters().get(0))));
     }
 
     @Test
@@ -76,10 +75,9 @@ public class ModelTest {
     }
 
     @Test
-    void sequentialOfDenseAndReluRunsEndToEnd() {
-        Random random = new Random(3);
+    void sequentialOfLinearAndReluRunsEndToEnd() {
         Module model = new Sequential(new Module[]{
-                new Dense(4, 6, Device.CPU, random), new ReLU(), new Dense(6, 3, Device.CPU, random)});
+                new Linear(4, 6, Device.CPU), new ReLU(), new Linear(6, 3, Device.CPU)});
 
         Tensor out = model.forward(column(1f, 2f, 3f, 4f));
 
@@ -90,11 +88,11 @@ public class ModelTest {
     @Test
     void saveAndLoadRoundTripsEveryParameter() throws IOException {
         Module saved = new Sequential(new Module[]{
-                new Dense(4, 5, Device.CPU, new Random(1)), new ReLU(),
-                new Dense(5, 2, Device.CPU, new Random(2))});
+                new Linear(4, 5, Device.CPU), new ReLU(),
+                new Linear(5, 2, Device.CPU)});
         Module loaded = new Sequential(new Module[]{
-                new Dense(4, 5, Device.CPU, new Random(3)), new ReLU(),
-                new Dense(5, 2, Device.CPU, new Random(4))});
+                new Linear(4, 5, Device.CPU), new ReLU(),
+                new Linear(5, 2, Device.CPU)});
         Path file = tmp.resolve("model.bin");
         saved.toFile(file.toString());
         assertNotEquals(flat(saved.parameters().get(0))[0], flat(loaded.parameters().get(0))[0]);
@@ -110,11 +108,11 @@ public class ModelTest {
     @Test
     void loadedModelGivesSameOutputs() throws IOException {
         Module saved = new Sequential(new Module[]{
-                new Dense(3, 4, Device.CPU, new Random(1)), new ReLU(),
-                new Dense(4, 2, Device.CPU, new Random(2))});
+                new Linear(3, 4, Device.CPU), new ReLU(),
+                new Linear(4, 2, Device.CPU)});
         Module loaded = new Sequential(new Module[]{
-                new Dense(3, 4, Device.CPU, new Random(9)), new ReLU(),
-                new Dense(4, 2, Device.CPU, new Random(9))});
+                new Linear(3, 4, Device.CPU), new ReLU(),
+                new Linear(4, 2, Device.CPU)});
         saved.toFile(tmp.resolve("m.bin").toString());
         loaded.fromFile(tmp.resolve("m.bin").toString());
 

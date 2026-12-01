@@ -45,17 +45,21 @@ Evaluate a saved model: `./run.sh train --epochs 0 --load model.bin`.
 
 ## How it works
 
-- `Dense`, `ReLU`: layers as torontorch `Module`s, combined with `Sequential`.
+- torontorch's `Linear` and `ReLU` modules, combined with `Sequential`.
+- `Init`: `Linear` draws weights from a standard normal, which at 784 inputs gives logits near
+  100 and a NaN cross-entropy (softmax probabilities underflow to 0, and `0 * log(0)` is NaN).
+  `Init.he` re-initialises each layer with seeded He weights (std `sqrt(2 / in)`), which also
+  makes `--seed` reproducible.
 - `Sgd`: gradient descent. torontorch accumulates gradients across `backward()` calls, so a
-  minibatch is one `backward()` per example followed by a single `step(n)`.
+  minibatch is one `backward()` per example followed by a single `step(n)`. Parameters require
+  grad, which torontorch's in-place ops refuse, so the update is written to their storage.
 - `Trainer`: the per-example forward/backward loop and accuracy evaluation. torontorch's
   matmul works on `[features, 1]` columns and its cross-entropy on one sample at a time, so
   examples are processed individually rather than as a batched tensor.
 - `TrainMNIST`: command line entry point using torontorch's `MNISTLoader`.
 
-`Dense` is used instead of torontorch's `Linear` because `Linear.forward` in v0.2.0 adds a
-1-D bias to a 2-D product, which fails. `Dense` stores its bias as `[out, 1]`.
-
 ## Dependency version
 
-The torontorch version is set by `torontorch.version` in `pom.xml` (currently 0.2.0).
+The torontorch version is set by `torontorch.version` in `pom.xml`. It is `0.3.0`: the first
+release that has the `[out, 1]` bias `Linear` and `nn.ReLU` (0.2.0 has neither). Update the
+property to match the tag you publish.

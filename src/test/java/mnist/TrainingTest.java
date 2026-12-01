@@ -1,6 +1,8 @@
 package mnist;
 
+import nn.Linear;
 import nn.Module;
+import nn.ReLU;
 import nn.Sequential;
 import org.junit.jupiter.api.Test;
 import tensor.Device;
@@ -88,10 +90,12 @@ public class TrainingTest {
         return new float[][]{inputs, labels};
     }
 
+    /** Two-layer model with seeded He weights, so the tests are repeatable. */
     private static Module model(long seed) {
         Random random = new Random(seed);
         return new Sequential(new Module[]{
-                new Dense(2, 8, Device.CPU, random), new ReLU(), new Dense(8, 2, Device.CPU, random)});
+                Init.he(new Linear(2, 8, Device.CPU), random), new ReLU(),
+                Init.he(new Linear(8, 2, Device.CPU), random)});
     }
 
     @Test

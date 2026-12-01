@@ -2,7 +2,9 @@ package mnist;
 
 import data.Dataloader;
 import data.MNISTLoader;
+import nn.Linear;
 import nn.Module;
+import nn.ReLU;
 import nn.Sequential;
 import tensor.Device;
 
@@ -34,9 +36,9 @@ public class TrainMNIST {
         System.out.printf("train=%d test=%d%n", train.size(), test.size());
 
         Module model = new Sequential(new Module[]{
-                new Dense(PIXELS, cfg.hidden, device, random),
+                Init.he(new Linear(PIXELS, cfg.hidden, device), random),
                 new ReLU(),
-                new Dense(cfg.hidden, CLASSES, device, random)});
+                Init.he(new Linear(cfg.hidden, CLASSES, device), random)});
 
         if (cfg.load != null) {
             model.fromFile(cfg.load);
