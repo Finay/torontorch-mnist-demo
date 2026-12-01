@@ -36,9 +36,9 @@ public class TrainMNIST {
         System.out.printf("train=%d test=%d%n", train.size(), test.size());
 
         Module model = new Sequential(new Module[]{
-                Init.he(new Linear(PIXELS, cfg.hidden, device), random),
+                new Linear(PIXELS, cfg.hidden, device, random),
                 new ReLU(),
-                Init.he(new Linear(cfg.hidden, CLASSES, device), random)});
+                new Linear(cfg.hidden, CLASSES, device, random)});
 
         if (cfg.load != null) {
             model.fromFile(cfg.load);

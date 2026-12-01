@@ -1,5 +1,6 @@
 package mnist;
 
+import nn.Functions;
 import nn.Linear;
 import nn.Module;
 import nn.ReLU;
@@ -14,7 +15,6 @@ import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class TrainingTest {
@@ -25,33 +25,50 @@ public class TrainingTest {
     // Sgd
 
     @Test
-    void sgdStepMovesWeightsAgainstAccumulatedGradientAndClearsIt() {
+    void sgdStepMovesWeightsAgainstGradientAndClearsIt() {
         Tensor p = new Tensor(new int[]{3}, new float[]{1f, 2f, 3f}, true);
         Tensor c = new Tensor(new int[]{3}, new float[]{2f, 4f, 6f});
         TensorOps.dot(p, c).backward();     // d/dp = c
-        TensorOps.dot(p, c).backward();     // gradients accumulate: 2c
         Sgd sgd = new Sgd(List.of(p), 0.5f);
 
-        sgd.step(2);                        // w -= 0.5 * (2c / 2) = 0.5c
+        sgd.step();                         // w -= 0.5 * c
 
         assertArrayEquals(new float[]{0f, 0f, 0f}, flat(p), 1e-6f);
         assertArrayEquals(new float[]{0f, 0f, 0f}, flat(p.getGrad()), 1e-6f);
     }
 
     @Test
+    void sgdUsesGradientsAccumulatedAcrossBackwardCalls() {
+        Tensor p = new Tensor(new int[]{2}, new float[]{10f, 10f}, true);
+        Tensor c = new Tensor(new int[]{2}, new float[]{1f, 2f});
+        TensorOps.dot(p, c).backward();
+        TensorOps.dot(p, c).backward();     // accumulated gradient: 2c
+
+        new Sgd(List.of(p), 1f).step();
+
+        assertArrayEquals(new float[]{8f, 6f}, flat(p), 1e-6f);
+    }
+
+    @Test
     void sgdStepWithoutGradientLeavesParameterAlone() {
         Tensor p = new Tensor(new int[]{2}, new float[]{1f, 2f}, true);
 
-        new Sgd(List.of(p), 0.1f).step(1);
+        new Sgd(List.of(p), 0.1f).step();
 
         assertArrayEquals(new float[]{1f, 2f}, flat(p));
     }
 
     @Test
-    void sgdRejectsNonPositiveCount() {
-        Sgd sgd = new Sgd(List.of(), 0.1f);
+    void sgdStepUpdatesTheParameterTensorItself() {
+        Tensor p = new Tensor(new int[]{2}, new float[]{1f, 1f}, true);
+        Tensor c = new Tensor(new int[]{2}, new float[]{1f, 1f});
+        TensorOps.dot(p, c).backward();
+        Sgd sgd = new Sgd(List.of(p), 0.25f);
 
-        assertThrows(IllegalArgumentException.class, () -> sgd.step(0));
+        sgd.step();
+        sgd.step();                         // gradient was cleared, so no second move
+
+        assertArrayEquals(new float[]{0.75f, 0.75f}, flat(p), 1e-6f);
     }
 
     // Trainer helpers
@@ -90,12 +107,12 @@ public class TrainingTest {
         return new float[][]{inputs, labels};
     }
 
-    /** Two-layer model with seeded He weights, so the tests are repeatable. */
+    /** Two-layer model with seeded weights, so the tests are repeatable. */
     private static Module model(long seed) {
         Random random = new Random(seed);
         return new Sequential(new Module[]{
-                Init.he(new Linear(2, 8, Device.CPU), random), new ReLU(),
-                Init.he(new Linear(8, 2, Device.CPU), random)});
+                new Linear(2, 8, Device.CPU, random), new ReLU(),
+                new Linear(8, 2, Device.CPU, random)});
     }
 
     @Test
@@ -135,6 +152,27 @@ public class TrainingTest {
 
         // Small random weights give near-uniform predictions: loss close to ln(2).
         assertEquals(Math.log(2), loss, 0.6);
+    }
+
+    @Test
+    void minibatchStepEqualsAveragedPerExampleGradients() {
+        float[][] data = blobs(2, 8);
+        Module batched = model(21);
+        Module manual = model(21);
+
+        Trainer.step(batched, new Sgd(batched.parameters(), 0.3f),
+                data[0], data[1], 2, 2, 2, Device.CPU);
+
+        for (int i = 0; i < 2; i++) {
+            Tensor x = Trainer.column(data[0], i * 2, 2, Device.CPU);
+            Tensor target = Trainer.oneHot((int) data[1][i], 2, Device.CPU);
+            Functions.cross_entropy_loss(manual.forward(x), target).backward();
+        }
+        new Sgd(manual.parameters(), 0.15f).step();   // lr / n applied to the summed gradient
+
+        for (int i = 0; i < batched.parameters().size(); i++) {
+            assertArrayEquals(flat(manual.parameters().get(i)), flat(batched.parameters().get(i)), 1e-5f);
+        }
     }
 
     @Test

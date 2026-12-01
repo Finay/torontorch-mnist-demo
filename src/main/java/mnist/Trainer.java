@@ -4,38 +4,44 @@ import nn.Functions;
 import nn.Module;
 import tensor.Device;
 import tensor.Tensor;
+import tensor.TensorOps;
 
 import java.util.Arrays;
 
 /**
- * Training and evaluation over flat example arrays. Examples are processed one at a
- * time: torontorch's matmul works on [features, 1] columns and its cross-entropy on a
- * single sample, so a minibatch is a loop of forward/backward calls that share one update.
+ * Training and evaluation over flat example arrays.
+ * <p>
+ * torontorch's matmul works on [features, 1] columns, so a minibatch is built as one
+ * autograd graph: each example goes through the model on its own, the per-example
+ * cross-entropy losses are summed with TensorOps and averaged, and a single backward()
+ * on that mean produces the batch gradient.
  */
 public final class Trainer {
     private Trainer() {
     }
 
     /**
-     * Runs forward and backward on n examples, then applies one optimiser step.
+     * Runs one training step on n examples.
      *
-     * @param inputs  n * inDim values, example after example
-     * @param labels  n class indices, stored as floats
+     * @param inputs n * inDim values, example after example
+     * @param labels n class indices, stored as floats
      * @return mean cross-entropy loss over the n examples
      */
     public static double step(Module model, Sgd opt, float[] inputs, float[] labels,
                               int n, int inDim, int classes, Device device) {
-        double total = 0;
+        Tensor total = null;
         for (int i = 0; i < n; i++) {
             Tensor x = column(inputs, i * inDim, inDim, device);
             Tensor target = oneHot((int) labels[i], classes, device);
 
             Tensor loss = Functions.cross_entropy_loss(model.forward(x), target);
-            loss.backward();
-            total += loss.get(new int[]{0});
+            total = (total == null) ? loss : TensorOps.add(total, loss);
         }
-        opt.step(n);
-        return total / n;
+
+        Tensor mean = TensorOps.multiply(total, new Tensor(1f / n));
+        mean.backward();
+        opt.step();
+        return mean.get(new int[]{0});
     }
 
     /** Fraction of the n examples whose highest-scoring class is the labelled one. */

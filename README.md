@@ -45,18 +45,25 @@ Evaluate a saved model: `./run.sh train --epochs 0 --load model.bin`.
 
 ## How it works
 
-- torontorch's `Linear` and `ReLU` modules, combined with `Sequential`.
-- `Init`: `Linear` draws weights from a standard normal, which at 784 inputs gives logits near
-  100 and a NaN cross-entropy (softmax probabilities underflow to 0, and `0 * log(0)` is NaN).
-  `Init.he` re-initialises each layer with seeded He weights (std `sqrt(2 / in)`), which also
-  makes `--seed` reproducible.
-- `Sgd`: gradient descent. torontorch accumulates gradients across `backward()` calls, so a
-  minibatch is one `backward()` per example followed by a single `step(n)`. Parameters require
-  grad, which torontorch's in-place ops refuse, so the update is written to their storage.
-- `Trainer`: the per-example forward/backward loop and accuracy evaluation. torontorch's
-  matmul works on `[features, 1]` columns and its cross-entropy on one sample at a time, so
-  examples are processed individually rather than as a batched tensor.
-- `TrainMNIST`: command line entry point using torontorch's `MNISTLoader`.
+Almost everything is torontorch:
+
+- **Model:** `Sequential` of `Linear` and `ReLU` modules. `Linear` initialises its weights with a
+  seeded He init, so `--seed` makes runs reproducible.
+- **Loss:** `Functions.cross_entropy_loss`, which uses a numerically stable log-softmax.
+- **Autograd:** each example goes through the model on its own, the per-example losses are
+  added with `TensorOps.add` and averaged with `TensorOps.multiply`, and one `backward()` on that
+  mean produces the minibatch gradient.
+- **Saving:** `Module.toFile` and `Module.fromFile`.
+- **Data:** `MNISTLoader` downloads and serves random batches.
+
+The app only adds what torontorch does not have:
+
+- `Sgd`: `w -= lr * grad`, computed with `TensorOps` and copied into the parameter's storage,
+  because torontorch's in-place ops refuse tensors that require grad. It then clears the gradients.
+- `Trainer`: turns flat example arrays into `[features, 1]` columns (torontorch has no reshape
+  and its `matmul` works on columns) and builds the minibatch graph above. It also evaluates
+  accuracy with an argmax over the logits.
+- `TrainMNIST`: the command line entry point.
 
 ## Dependency version
 

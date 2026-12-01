@@ -1,17 +1,15 @@
 package mnist;
 
 import tensor.Tensor;
+import tensor.TensorOps;
 
 import java.util.List;
 
 /**
- * Plain stochastic gradient descent.
+ * Plain stochastic gradient descent: w -= lr * grad, then the gradients are cleared.
  * <p>
- * torontorch accumulates gradients on parameters across backward() calls, so call
- * backward() once per example and then step(n) once: the update is
- * w -= lr * (summed gradient / n), followed by clearing the gradients.
- * Parameters require grad, which torontorch's in-place ops refuse, so the update is
- * written straight to each parameter's storage.
+ * The update is computed with torontorch's own tensor ops. It is copied into the
+ * parameter's storage afterwards because the in-place ops refuse tensors that require grad.
  */
 public class Sgd {
     private final List<Tensor> params;
@@ -22,23 +20,17 @@ public class Sgd {
         this.lr = lr;
     }
 
-    /** Applies one update using the gradients accumulated from n examples, then clears them. */
-    public void step(int n) {
-        if (n <= 0) {
-            throw new IllegalArgumentException("n must be positive, got " + n);
-        }
-        float scale = lr / n;
+    /** Applies one update from the current gradients, then clears them. */
+    public void step() {
         for (Tensor p : params) {
             Tensor grad = p.getGrad();
             if (grad == null) {
                 continue;
             }
-            float[] w = p.getStorage().toHostArray();
-            float[] g = grad.getStorage().toHostArray();
-            for (int i = 0; i < w.length; i++) {
-                w[i] -= scale * g[i];
-            }
-            p.getStorage().copyFromHost(w);
+            Tensor scaledGrad = TensorOps.multiply(grad,
+                    TensorOps.broadcast(grad.getShape(), new Tensor(lr)));
+            Tensor updated = TensorOps.subtract(p, scaledGrad);
+            p.getStorage().copyFromHost(updated.getStorage().toHostArray());
             p.zeroGrad();
         }
     }
