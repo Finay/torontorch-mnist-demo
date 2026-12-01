@@ -12,8 +12,9 @@
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <!-- Needs the release that has the [out, 1] bias Linear and nn.ReLU (after 0.2.0). -->
-        <torontorch.version>0.3.0</torontorch.version>
+        <!-- First release with the [out, 1] bias Linear, nn.ReLU, nn.LogSoftmax and the
+             stable cross-entropy (0.2.0 has none of these). -->
+        <torontorch.version>0.2.1</torontorch.version>
     </properties>
 
     <!-- torontorch is published to GitHub Packages; the "github" server id is

@@ -67,6 +67,6 @@ The app only adds what torontorch does not have:
 
 ## Dependency version
 
-The torontorch version is set by `torontorch.version` in `pom.xml`. It is `0.3.0`: the first
-release that has the `[out, 1]` bias `Linear` and `nn.ReLU` (0.2.0 has neither). Update the
-property to match the tag you publish.
+torontorch is read only from GitHub Packages. The version is set by `torontorch.version` in
+`pom.xml` (currently `0.2.1`, the first release with the `[out, 1]` bias `Linear`, `nn.ReLU`
+and the stable cross-entropy; 0.2.0 has none of these).
