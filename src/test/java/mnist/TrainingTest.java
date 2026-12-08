@@ -71,40 +71,26 @@ public class TrainingTest {
         assertArrayEquals(new float[]{0.75f, 0.75f}, flat(p), 1e-6f);
     }
 
-    // Trainer helpers
-
-    @Test
-    void columnAndOneHotHaveColumnShape() {
-        Tensor col = Trainer.column(new float[]{9f, 1f, 2f, 3f, 9f}, 1, 3, Device.CPU);
-        Tensor hot = Trainer.oneHot(2, 4, Device.CPU);
-
-        assertArrayEquals(new int[]{3, 1}, col.getShape());
-        assertArrayEquals(new float[]{1f, 2f, 3f}, flat(col));
-        assertArrayEquals(new int[]{4, 1}, hot.getShape());
-        assertArrayEquals(new float[]{0f, 0f, 1f, 0f}, flat(hot));
-    }
-
-    @Test
-    void argmaxPicksLargestValue() {
-        assertEquals(2, Trainer.argmax(new float[]{0.1f, -3f, 5f, 4.9f}));
-        assertEquals(0, Trainer.argmax(new float[]{7f, 7f}));
-    }
-
-    // end to end on synthetic data
+    // synthetic data: examples are the columns of a [2, n] matrix
 
     /** Two blobs in 2-D: class 0 around (-1, -1), class 1 around (+1, +1). */
-    private static float[][] blobs(int n, long seed) {
-        Random random = new Random(seed);
-        float[] inputs = new float[n * 2];
-        float[] labels = new float[n];
-        for (int i = 0; i < n; i++) {
-            int cls = i % 2;
-            float center = cls == 0 ? -1f : 1f;
-            inputs[2 * i] = center + (float) random.nextGaussian() * 0.3f;
-            inputs[2 * i + 1] = center + (float) random.nextGaussian() * 0.3f;
-            labels[i] = cls;
+    private static final class Blobs {
+        final Tensor inputs;
+        final float[] labels;
+
+        Blobs(int n, long seed) {
+            Random random = new Random(seed);
+            float[] data = new float[2 * n];
+            labels = new float[n];
+            for (int i = 0; i < n; i++) {
+                int cls = i % 2;
+                float center = cls == 0 ? -1f : 1f;
+                data[i] = center + (float) random.nextGaussian() * 0.3f;          // row 0
+                data[n + i] = center + (float) random.nextGaussian() * 0.3f;      // row 1
+                labels[i] = cls;
+            }
+            inputs = new Tensor(new int[]{2, n}, data);
         }
-        return new float[][]{inputs, labels};
     }
 
     /** Two-layer model with seeded weights, so the tests are repeatable. */
@@ -115,60 +101,53 @@ public class TrainingTest {
                 new Linear(8, 2, Device.CPU, random)});
     }
 
+    // Trainer
+
     @Test
     void trainingLowersLossAndLearnsSeparableData() {
-        float[][] train = blobs(64, 1);
-        float[][] test = blobs(200, 2);
+        Blobs train = new Blobs(64, 1);
+        Blobs test = new Blobs(200, 2);
         Module model = model(5);
         Sgd sgd = new Sgd(model.parameters(), 0.1f);
 
-        double first = Trainer.step(model, sgd, train[0], train[1], 64, 2, 2, Device.CPU);
+        double first = Trainer.step(model, sgd, train.inputs, train.labels, 2);
         double last = first;
         for (int step = 0; step < 60; step++) {
-            last = Trainer.step(model, sgd, train[0], train[1], 64, 2, 2, Device.CPU);
+            last = Trainer.step(model, sgd, train.inputs, train.labels, 2);
         }
 
         assertTrue(last < first, "loss should fall: " + first + " -> " + last);
         assertTrue(last < 0.2, "final loss " + last);
-        assertTrue(Trainer.accuracy(model, test[0], test[1], 200, 2, Device.CPU) > 0.95);
-    }
-
-    @Test
-    void untrainedModelIsNearChance() {
-        float[][] test = blobs(400, 3);
-
-        double accuracy = Trainer.accuracy(model(11), test[0], test[1], 400, 2, Device.CPU);
-
-        assertTrue(accuracy >= 0.0 && accuracy <= 1.0);
+        assertTrue(Trainer.accuracy(model, test.inputs, test.labels) > 0.95);
     }
 
     @Test
     void initialLossIsAboutLogOfClassCount() {
-        float[][] train = blobs(40, 4);
+        Blobs train = new Blobs(40, 4);
         Module model = model(13);
 
-        double loss = Trainer.step(model, new Sgd(model.parameters(), 0f),
-                train[0], train[1], 40, 2, 2, Device.CPU);
+        double loss = Trainer.step(model, new Sgd(model.parameters(), 0f), train.inputs, train.labels, 2);
 
         // Small random weights give near-uniform predictions: loss close to ln(2).
         assertEquals(Math.log(2), loss, 0.6);
     }
 
     @Test
-    void minibatchStepEqualsAveragedPerExampleGradients() {
-        float[][] data = blobs(2, 8);
+    void batchStepEqualsAveragedPerExampleGradients() {
+        Blobs data = new Blobs(4, 8);
         Module batched = model(21);
         Module manual = model(21);
 
-        Trainer.step(batched, new Sgd(batched.parameters(), 0.3f),
-                data[0], data[1], 2, 2, 2, Device.CPU);
+        Trainer.step(batched, new Sgd(batched.parameters(), 0.3f), data.inputs, data.labels, 2);
 
-        for (int i = 0; i < 2; i++) {
-            Tensor x = Trainer.column(data[0], i * 2, 2, Device.CPU);
-            Tensor target = Trainer.oneHot((int) data[1][i], 2, Device.CPU);
-            Functions.cross_entropy_loss(manual.forward(x), target).backward();
+        float[] all = flat(data.inputs);
+        for (int i = 0; i < 4; i++) {
+            Tensor x = new Tensor(new int[]{2, 1}, new float[]{all[i], all[4 + i]});
+            float[] hot = new float[2];
+            hot[(int) data.labels[i]] = 1f;
+            Functions.cross_entropy_loss(manual.forward(x), new Tensor(new int[]{2, 1}, hot)).backward();
         }
-        new Sgd(manual.parameters(), 0.15f).step();   // lr / n applied to the summed gradient
+        new Sgd(manual.parameters(), 0.3f / 4).step();   // lr / n applied to the summed gradient
 
         for (int i = 0; i < batched.parameters().size(); i++) {
             assertArrayEquals(flat(manual.parameters().get(i)), flat(batched.parameters().get(i)), 1e-5f);
@@ -177,12 +156,42 @@ public class TrainingTest {
 
     @Test
     void zeroLearningRateLeavesWeightsUnchanged() {
-        float[][] train = blobs(10, 6);
+        Blobs train = new Blobs(10, 6);
         Module model = model(17);
         float[] before = flat(model.parameters().get(0)).clone();
 
-        Trainer.step(model, new Sgd(model.parameters(), 0f), train[0], train[1], 10, 2, 2, Device.CPU);
+        Trainer.step(model, new Sgd(model.parameters(), 0f), train.inputs, train.labels, 2);
 
         assertArrayEquals(before, flat(model.parameters().get(0)));
+    }
+
+    // accuracy
+
+    /** A Linear(2, 2) that outputs its input unchanged, so the larger input row is the predicted class. */
+    private static Linear identity() {
+        Linear layer = new Linear(2, 2, Device.CPU);
+        layer.parameters().get(0).getStorage().copyFromHost(new float[]{1f, 0f, 0f, 1f});
+        return layer;
+    }
+
+    @Test
+    void accuracyCountsColumnsWhoseLargestScoreIsTheLabel() {
+        // columns: (3, 1) -> class 0, (0, 2) -> class 1, (5, 4) -> class 0, (1, 6) -> class 1
+        Tensor inputs = new Tensor(new int[]{2, 4}, new float[]{
+                3f, 0f, 5f, 1f,
+                1f, 2f, 4f, 6f});
+
+        assertEquals(1.0, Trainer.accuracy(identity(), inputs, new float[]{0f, 1f, 0f, 1f}), 1e-9);
+        assertEquals(0.5, Trainer.accuracy(identity(), inputs, new float[]{0f, 1f, 1f, 0f}), 1e-9);
+        assertEquals(0.0, Trainer.accuracy(identity(), inputs, new float[]{1f, 0f, 1f, 0f}), 1e-9);
+    }
+
+    @Test
+    void accuracyOfAnUntrainedModelIsAProbability() {
+        Blobs test = new Blobs(400, 3);
+
+        double accuracy = Trainer.accuracy(model(11), test.inputs, test.labels);
+
+        assertTrue(accuracy >= 0.0 && accuracy <= 1.0);
     }
 }

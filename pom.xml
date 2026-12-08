@@ -12,9 +12,9 @@
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <!-- First release with the [out, 1] bias Linear, nn.ReLU, nn.LogSoftmax and the
-             stable cross-entropy (0.2.0 has none of these). -->
-        <torontorch.version>0.2.1</torontorch.version>
+        <!-- Needs a release newer than 0.2.1: batched Linear (examples are columns) and MNISTLoader images
+             returned as [784, batch]. Set this to the tag you publish. -->
+        <torontorch.version>0.2.2</torontorch.version>
     </properties>
 
     <!-- torontorch is published to GitHub Packages; the "github" server id is
@@ -46,6 +46,12 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.5</version>
+                <configuration>
+                    <!-- tests must never open windows -->
+                    <systemPropertyVariables>
+                        <java.awt.headless>true</java.awt.headless>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
